@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Base Munitions</title>
+    <link rel='stylesheet' type='text/css' media='screen' href='/css/main.css'>
+    <script src='/js/app.js'></script>
+</head>
+<body>
+    <header>
+        <h1>Base Munitions</h1>
+    </header>
+    <nav class="global" aria-label="Main navigation">
+        <a href="/">Home Page</a>
+        <a href="/MilitaryBranches">Military Branches</a>
+        <a href="/Bases">Bases</a>
+        <a href="/Munitions">Munitions</a>
+        <a href="/Personnel">Personnel</a>
+        <a href="/MunitionsOrders">Munitions Orders</a>
+        <a href="/MunitionTransactions">Munition Transactions</a>
+        <a href="/BaseMunitions">Base Munitions</a>
+        <a href="/PersonnelMunitions">Personnel Munitions</a>
+    </nav>    
+    <main>
+        <section>
+            <h2>Browse Base Munitions</h2>
+            <table>
+                <thead>
+                    <tr>
+                        {{#each data.[0]}}
+                        <th>{{@key}}</th>
+                        {{/each}}
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#each data}}
+                    <tr>
+                        <td>{{this.baseId}}</td>
+                        <td>{{this.munitionId}}</td>
+                        <td>{{this.quantity}}</td>
+                    </tr>
+                    {{/each}}
+                </tbody>
+            </table>
+        </section>
+        <section>
+            <h2>Add Base Munition</h2>
+              <form id="addBaseMunitionForm">
+                  <input type="number" id="baseId" name="baseId" placeholder="Base ID" required="">
+                  <input type="number" id="munitionId" name="munitionId" placeholder="Munition ID" required="">
+                  <input type="number" id="quantity" name="quantity" placeholder="Quantity" required="">
+                  <input type="submit" value="Add Base Munition">
+              </form>
+            
+        <script>
+              document.getElementById('addBaseMunitionForm').addEventListener('submit', function(event) {
+                  event.preventDefault(); // Prevent form submission
+                  
+                  const formData = new FormData(this);
+                  const data = {
+                      baseId: formData.get('baseId'),
+                      munitionId: formData.get('munitionId'),
+                      quantity: formData.get('quantity')
+                  };
+              
+                  fetch('/basemunitions', {
+                      method: 'POST',
+                      headers: {
+                          'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify(data)
+                  })
+                  .then(response => {
+                      if (!response.ok) {
+                          throw new Error('Failed to add base munition');
+                      }
+                      return response.json();
+                  })
+                  .then(() => {
+                      // Optionally, update the UI or display a success message
+                      alert('Base munition added successfully!');
+                      // Refresh the page to display the updated data
+                      location.reload();
+                  })
+                  .catch(error => {
+                      console.error('Error adding base munition', error);
+                      // Optionally, display an error message to the user
+                      alert('Failed to add base munition');
+                  });
+              });
+
+        </script>
+        
+        </section>
+        <section>
+            <h2>Update Base Munition</h2>
+            <form id="updateBaseMunitionForm">
+                <input type="number" id="updateBaseId" name="baseId" placeholder="Base ID" required="">
+                <input type="number" id="updateMunitionId" name="munitionId" placeholder="Munition ID" required="">
+                <input type="number" id="updateQuantity" name="quantity" placeholder="New Quantity" required="">
+                <input type="submit" value="Update Base Munition">
+            </form>
+            
+            <script>
+                document.getElementById('updateBaseMunitionForm').addEventListener('submit', function(event) {
+                event.preventDefault(); // Prevent form submission
+                
+                const formData = new FormData(this);
+                const data = {
+                    baseId: formData.get('baseId'),
+                    munitionId: formData.get('munitionId'),
+                    quantity: formData.get('quantity')
+                };
+            
+                fetch('/updatebasemunition', {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                })
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Failed to update base munition');
+                    }
+                    return response.json();
+                })
+                .then(() => {
+                    // Optionally, update the UI or display a success message
+                    alert('Base munition updated successfully!');
+                })
+                .catch(error => {
+                    console.error('Error updating base munition', error);
+                    // Optionally, display an error message to the user
+                    alert('Failed to update base munition');
+                });
+            });
+
+            </script>
+        </section>
+        
+        <section>
+            <h2>Delete Base Munition</h2>
+            <form id="deleteBaseMunitionForm">
+                <input type="number" id="deleteBaseId" name="baseId" placeholder="Base ID" required="">
+                <input type="number" id="deleteMunitionId" name="munitionId" placeholder="Munition ID" required="">
+                <label for="deleteBaseMunitionDetails">Are you sure you want to delete this base munition?</label>
+                <div id="deleteBaseMunitionDetails">
+                    <!-- Deleted elements will be displayed here -->
+                </div>
+                <input type="submit" value="Delete Base Munition">
+            </form>
+            
+            <script>
+            
+                document.getElementById('deleteBaseMunitionForm').addEventListener('submit', function(event) {
+                event.preventDefault(); // Prevent form submission
+                
+                const formData = new FormData(this);
+                const data = {
+                    baseId: formData.get('baseId'),
+                    munitionId: formData.get('munitionId')
+                };
+            
+                fetch('/deletebasemunition', {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                })
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Failed to delete base munition');
+                    }
+                    return response.json();
+                })
+                .then(() => {
+                    // Optionally, update the UI or display a success message
+                    alert('Base munition deleted successfully!');
+                })
+                .catch(error => {
+                    console.error('Error deleting base munition', error);
+                    // Optionally, display an error message to the user
+                    alert('Failed to delete base munition');
+                });
+            });
+
+
+            </script>
+        </section>
+    </main>
+    <footer>
+        <p>&copy; 2024 Military Munitions Database</p>
+    </footer>
+</body>
+</html>
