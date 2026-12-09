@@ -30,7 +30,7 @@ It uses a relational schema with primary keys, foreign keys, and many-to-many re
 - **Database Driver:** [mysql2](https://www.npmjs.com/package/mysql2)
 - **Templating:** [express-handlebars](https://www.npmjs.com/package/express-handlebars)
 - **Config Management:** [dotenv](https://www.npmjs.com/package/dotenv)
-- **Background Process (optional):** [forever](https://www.npmjs.com/package/forever)
+- **Background Process (optional):** [PM2](https://www.npmjs.com/package/pm2)
 - **Frontend:** Server-rendered Handlebars + vanilla JavaScript (AJAX for updates/deletes)
 
 ---
@@ -43,7 +43,7 @@ Runtime dependencies (from `package.json`):
 - [express-handlebars](https://www.npmjs.com/package/express-handlebars)
 - [mysql2](https://www.npmjs.com/package/mysql2)
 - [dotenv](https://www.npmjs.com/package/dotenv)
-- [forever](https://www.npmjs.com/package/forever)
+- [PM2](https://www.npmjs.com/package/pm2)
 
 Install all dependencies:
 
@@ -63,7 +63,7 @@ This project demonstrates practical skills in:
 - **Environment-based configuration** for local/dev portability (`.env`)
 - **Error handling and diagnostics** for DB connection/auth/port issues
 - **Client-side AJAX interactions** for update/delete without full-page reloads
-- **Local process management** (`npm start`, `forever`) for persistent runtime
+- **Local process management** (`npm start`, PM2) for persistent runtime
 
 ---
 
@@ -73,7 +73,7 @@ This project demonstrates practical skills in:
 
 Install:
 
-1. [Node.js LTS](https://nodejs.org/en/download)
+1. [Node.js](https://nodejs.org/en/download) 22.23.5 or newer
 2. [MySQL Server 8.x](https://dev.mysql.com/downloads/mysql/)
 
 ---
@@ -149,7 +149,9 @@ Open:
 
 - `http://localhost:31693` (or your configured `PORT`)
 
-Optional background mode:
+Run `npm test` for local query and form regression checks.
+
+The existing background launch commands use PM2. Stop any previous forever-managed instance before switching process managers.
 
 ```bash
 npm run start:forever

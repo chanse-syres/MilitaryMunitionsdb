@@ -6,13 +6,39 @@
 const express = require('express');
 const app = express();
 app.use(express.json())
-app.use(express.urlencoded({extended: true}))
+app.use(express.urlencoded({extended: false}))
+
+// The forms and JSON endpoints accept only scalar column values.
+const idField = /^(?:id|(?:input-)?(?:baseId|branchId|munitionId|personnelId)|branch-filter)$/;
+app.use((req, res, next) => {
+    for (const fields of [req.query, req.body]) {
+        if (fields == null) continue;
+        if (typeof fields !== 'object' || Array.isArray(fields)) return res.sendStatus(400);
+        for (const [key, value] of Object.entries(fields)) {
+            if (typeof value !== 'string' && typeof value !== 'number') return res.sendStatus(400);
+            if (idField.test(key)) {
+                const optional = ['branch-filter', 'input-branchId', 'input-baseId'].includes(key);
+                if (optional && value === '') continue;
+                if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 2147483647) {
+                    return res.sendStatus(400);
+                }
+            }
+        }
+    }
+    next();
+});
 
 const PORT = parseInt(process.env.PORT || '31693', 10); // Commented in on 03/24/2026
 // PORT = 31693; Commented out on 03/24/2026.
 
 // Database
 const db = require('./database/db-connector');
+
+// mysql2's text-query API treats undefined as SQL NULL. Keep that behavior when
+// moving the remaining scalar writes to server-side prepared statements.
+function executeStatement(sql, values, callback) {
+    db.pool.execute(sql, values.map(value => value === undefined || Number.isNaN(value) ? null : value), callback);
+}
 
 // Handlebars
 const { engine } = require('express-handlebars');
@@ -58,7 +84,7 @@ app.post('/add-branch-form', (req, res) => {
     }
   
     const sqlQuery = 'INSERT INTO MilitaryBranches (name) VALUES (?)';
-    db.pool.query(sqlQuery, [newBranchName], (error, results, fields) => {
+    executeStatement(sqlQuery, [newBranchName], (error, results, fields) => {
       if (error) {
         console.error("Error adding branch:", error);
         res.sendStatus(500); // Internal server error
@@ -71,28 +97,19 @@ app.post('/add-branch-form', (req, res) => {
 // New route for navigating to Bases.hbs
 app.get('/Bases', function(req, res)
 {  
-    let query1 = "SELECT * FROM Bases;";               // Define our query
-
-    if (req.query.location === undefined)
-    {
-        query1 = "SELECT * FROM Bases;";
+    let query1 = 'SELECT * FROM Bases';
+    const values = [];
+    const branch = req.query['branch-filter'];
+    if (branch !== undefined && branch !== '') {
+        query1 += ' WHERE branchId = ?';
+        values.push(Number(branch));
+    } else if (req.query.location !== undefined) {
+        query1 += ' WHERE location LIKE ?';
+        values.push(req.query.location + '%');
     }
-    
-    else
-    {
-        query1 = `SELECT * FROM Bases WHERE location LIKE "${req.query.location}%"`
-    }
+    const query2 = 'SELECT * FROM MilitaryBranches';
 
-    let query2 = "SELECT * FROM MilitaryBranches;";
-
-    // Filter by branch if selected
-    if (req.query['branch-filter'] !== undefined && req.query['branch-filter'] !== '') {
-        query1 = `SELECT * FROM Bases WHERE branchId = ${req.query['branch-filter']}`;
-    }
-
-    
-
-    db.pool.query(query1, function(error, rows, fields){    // Execute the query
+    db.pool.execute(query1, values, function(error, rows, fields) {
         if (error) {
             console.log(error);
             return res.status(500).send('Database error loading bases.');
@@ -124,16 +141,13 @@ app.get('/Bases', function(req, res)
 });
 
 app.post('/add-base-form', function(req, res) {
-    let data = req.body;
-    let branchId = parseInt(data['input-branchId']);
-    if (isNaN(branchId))
-    {
-        branchId = 'NULL'
-    }    
-    
-    query1 = `INSERT INTO Bases (name, location, branchId) VALUES ('${data['input-name']}', '${data['input-location']}', ${branchId})`;
-
-    db.pool.query(query1, function(error, rows, fields) {
+    const data = req.body;
+    if (typeof data['input-name'] !== 'string' || typeof data['input-location'] !== 'string') {
+        return res.sendStatus(400);
+    }
+    const branchId = data['input-branchId'] ? Number(data['input-branchId']) : null;
+    const query = 'INSERT INTO Bases (name, location, branchId) VALUES (?, ?, ?)';
+    db.pool.execute(query, [data['input-name'], data['input-location'], branchId], function(error) {
         if (error) {
             console.log(error)
             res.sendStatus(400);
@@ -147,14 +161,14 @@ app.post('/add-base-form', function(req, res) {
 
 
 app.post('/add-personnel-form', function(req, res){
-    let data = req.body;
-    let baseId = parseInt(data['input-baseId']);
-    if (isNaN(baseId)) {
-        baseId = 'NULL';
+    const data = req.body;
+    const values = ['input-name', 'input-rank', 'input-role'].map(key => data[key]);
+    if (!values.every(value => typeof value === 'string') || !data['input-baseId']) {
+        return res.sendStatus(400);
     }
-
-    let query = `INSERT INTO Personnel (name, rank, role, baseId) VALUES ('${data['input-name']}', '${data['input-rank']}', '${data['input-role']}', ${baseId})`;
-    db.pool.query(query, function(error, rows, fields){
+    values.push(Number(data['input-baseId']));
+    const query = 'INSERT INTO Personnel (name, rank, role, baseId) VALUES (?, ?, ?, ?)';
+    db.pool.execute(query, values, function(error) {
         if (error) {
             console.log(error);
             res.sendStatus(400);
@@ -169,7 +183,7 @@ app.delete('/delete-personnel-ajax', function(req, res){
     let personnelId = parseInt(data.id);
     let deleteQuery = `DELETE FROM Personnel WHERE personnelId = ?`;
 
-    db.pool.query(deleteQuery, [personnelId], function(error, results, fields){
+    executeStatement(deleteQuery, [personnelId], function(error, results, fields){
         if (error) {
             console.log(error);
             res.sendStatus(400);
@@ -185,7 +199,7 @@ app.delete('/delete-base-ajax', function(req, res, next) {
     let baseId = parseInt(data.id);
     let deleteBase = `DELETE FROM Bases WHERE baseId = ?`;
   
-    db.pool.query(deleteBase, [baseId], function(error, rows, fields) {
+    executeStatement(deleteBase, [baseId], function(error, rows, fields) {
       if (error) {
         console.log(error);
         res.sendStatus(400);
@@ -200,7 +214,7 @@ app.delete('/delete-branch-ajax', function(req, res, next) {
     let branchId = parseInt(data.id);
     let deleteBranchQuery = `DELETE FROM MilitaryBranches WHERE branchId = ?`;
   
-    db.pool.query(deleteBranchQuery, [branchId], function(error, rows, fields) {
+    executeStatement(deleteBranchQuery, [branchId], function(error, rows, fields) {
       if (error) {
         console.log(error);
         res.sendStatus(400); // Bad Request
@@ -218,7 +232,7 @@ app.put('/update-base-ajax', function(req, res, next) {
   
     let updateLocation = `UPDATE Bases SET location = ? WHERE baseId = ?`;
   
-    db.pool.query(updateLocation, [newLocation, baseId], function(error, rows, fields) {
+    executeStatement(updateLocation, [newLocation, baseId], function(error, rows, fields) {
       if (error) {
         console.log(error);
         res.sendStatus(400);
@@ -238,7 +252,7 @@ app.put('/update-personnel-ajax', function(req, res, next) {
   
     let updatePersonnel = `UPDATE Personnel SET name = ?, rank = ?, role = ?, baseId = ? WHERE personnelId = ?`;
   
-    db.pool.query(updatePersonnel, [name, rank, role, baseId, personnelId], function(error) {
+    executeStatement(updatePersonnel, [name, rank, role, baseId, personnelId], function(error) {
       if (error) {
         console.log(error);
         res.sendStatus(400);
@@ -257,7 +271,7 @@ app.put('/update-munitions-ajax', function(req, res, next) {
 
     let updateMunitions = `UPDATE Munitions SET type = ?, specs = ?, quantity = ? WHERE munitionId = ?`;
 
-    db.pool.query(updateMunitions, [newType, newSpecs, newQuantity, munitionId], function(error) {
+    executeStatement(updateMunitions, [newType, newSpecs, newQuantity, munitionId], function(error) {
       if (error) {
         console.log(error);
         res.sendStatus(400);
@@ -274,7 +288,7 @@ app.put('/update-military-branch-ajax', function(req, res, next) {
   
     let updateBranchQuery = `UPDATE MilitaryBranches SET name = ? WHERE branchId = ?`;
   
-    db.pool.query(updateBranchQuery, [newName, branchId], function(error) {
+    executeStatement(updateBranchQuery, [newName, branchId], function(error) {
       if (error) {
         console.log(error);
         res.sendStatus(400);
@@ -286,15 +300,13 @@ app.put('/update-military-branch-ajax', function(req, res, next) {
 
 // New route for navigating to Munitions.hbs
 app.get('/Munitions', function(req, res) {
-    let query1 = "SELECT * FROM Munitions"; // Your original query
-  
-    // Filter if a type is selected
+    let query1 = 'SELECT * FROM Munitions';
+    const values = [];
     if (req.query['type-filter'] !== undefined && req.query['type-filter'] !== '') {
-        query1 += ` WHERE type = '${req.query['type-filter']}'`;
+        query1 += ' WHERE type = ?';
+        values.push(req.query['type-filter']);
     }
-  
-    db.pool.query(query1, function(error, rows, fields){  
-
+    db.pool.execute(query1, values, function(error, rows, fields) {
           if (error) {
             console.log(error);
             return res.status(500).send('Database error loading munitions.');
@@ -325,7 +337,7 @@ app.delete('/delete-munition-ajax', function(req, res, next) {
     let deleteMunitionQuery = `DELETE FROM Munitions WHERE munitionId = ?`;
 
     // Run the query 
-    db.pool.query(deleteMunitionQuery, [munitionId], function(error, rows, fields) {
+    executeStatement(deleteMunitionQuery, [munitionId], function(error, rows, fields) {
         if (error) {
             console.log(error);
             res.sendStatus(400); // Bad Request
@@ -348,7 +360,7 @@ app.post('/add-munition-ajax', function(req, res)
     // Create the query and run it on the database
     let query1 = `INSERT INTO Munitions (type, specs, quantity) VALUES (?, ?, ?)`;
   
-    db.pool.query(query1, [data.type, specs, quantity], function(error, results, fields) {
+    executeStatement(query1, [data.type, specs, quantity], function(error, results, fields) {
       if (error) {
         console.error("Error adding munition:", error);
         res.sendStatus(400);
@@ -414,7 +426,7 @@ app.get('/BaseMunitions', function(req, res)
 app.post('/basemunitions', (req, res) => {
   const { baseId, munitionId, quantity } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'INSERT INTO BaseMunitions (baseId, munitionId, quantity) VALUES (?, ?, ?)',
       [baseId, munitionId, quantity],
       (err, result) => {
@@ -432,7 +444,7 @@ app.post('/basemunitions', (req, res) => {
 app.put('/updatebasemunition', (req, res) => {
   const { baseId, munitionId, quantity } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'UPDATE BaseMunitions SET quantity = ? WHERE baseId = ? AND munitionId = ?',
       [quantity, baseId, munitionId],
       (err, result) => {
@@ -450,7 +462,7 @@ app.put('/updatebasemunition', (req, res) => {
 app.delete('/deletebasemunition', (req, res) => {
   const { baseId, munitionId } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'DELETE FROM BaseMunitions WHERE baseId = ? AND munitionId = ?',
       [baseId, munitionId],
       (err, result) => {
@@ -478,7 +490,7 @@ app.get('/PersonnelMunitions', function(req, res)
 app.post('/PersonnelMunitions', (req, res) => {
   const { personnelId, munitionId, responsibilityType } = req.body;
 
-  db.pool.query(
+  executeStatement(
     'INSERT INTO PersonnelMunitions (personnelId, munitionId, responsibilityType) VALUES (?, ?, ?)',
     [personnelId, munitionId, responsibilityType],
     (err, result) => {
@@ -496,7 +508,7 @@ app.post('/PersonnelMunitions', (req, res) => {
 app.put('/PersonnelMunitions', (req, res) => {
   const { personnelId, munitionId, responsibilityType } = req.body;
 
-  db.pool.query(
+  executeStatement(
     'UPDATE PersonnelMunitions SET responsibilityType = ? WHERE personnelId = ? AND munitionId = ?',
     [responsibilityType, personnelId, munitionId],
     (err, result) => {
@@ -515,7 +527,7 @@ app.put('/PersonnelMunitions', (req, res) => {
 app.delete('/PersonnelMunitions', (req, res) => {
   const { personnelId, munitionId } = req.body;
 
-  db.pool.query(
+  executeStatement(
     'DELETE FROM PersonnelMunitions WHERE personnelId = ? AND munitionId = ?',
     [personnelId, munitionId],
     (err, result) => {
@@ -533,7 +545,7 @@ app.delete('/PersonnelMunitions', (req, res) => {
 app.post('/BaseMunitions', (req, res) => {
   const { baseId, munitionId, quantity } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'INSERT INTO BaseMunitions (baseId, munitionId, quantity) VALUES (?, ?, ?)',
       [baseId, munitionId, quantity],
       (err, result) => {
@@ -551,7 +563,7 @@ app.post('/BaseMunitions', (req, res) => {
 app.put('/updatebasemunition', (req, res) => {
   const { baseId, munitionId, quantity } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'UPDATE BaseMunitions SET quantity = ? WHERE baseId = ? AND munitionId = ?',
       [quantity, baseId, munitionId],
       (err, result) => {
@@ -569,7 +581,7 @@ app.put('/updatebasemunition', (req, res) => {
 app.delete('/deletebasemunition', (req, res) => {
   const { baseId, munitionId } = req.body;
 
-  db.pool.query(
+  executeStatement(
       'DELETE FROM BaseMunitions WHERE baseId = ? AND munitionId = ?',
       [baseId, munitionId],
       (err, result) => {
@@ -586,29 +598,33 @@ app.delete('/deletebasemunition', (req, res) => {
 /*
     LISTENER
 */
-db.pool.query('SELECT 1', function (error) {
-    if (error) {
-        console.error('Database connection failed at startup.');
+if (require.main === module) {
+    db.pool.query('SELECT 1', function (error) {
+        if (error) {
+            console.error('Database connection failed at startup.');
 
-        if (error.code === 'ER_ACCESS_DENIED_ERROR') {
-            console.error('Set DB_USER and DB_PASSWORD to valid credentials (or create/update a .env file).');
-        } else if (error.code === 'ER_BAD_DB_ERROR') {
-            console.error('Database not found. Create it and run database/ddl.sql.');
+            if (error.code === 'ER_ACCESS_DENIED_ERROR') {
+                console.error('Set DB_USER and DB_PASSWORD to valid credentials (or create/update a .env file).');
+            } else if (error.code === 'ER_BAD_DB_ERROR') {
+                console.error('Database not found. Create it and run database/ddl.sql.');
+            }
+
+            console.error(error.message);
+            process.exit(1);
         }
+    });
 
-        console.error(error.message);
-        process.exit(1);
-    }
-});
+    const server = app.listen(PORT, function(){
+        console.log('Express started on http://localhost:' + PORT + '; press Ctrl-C to terminate.')
+    });
 
-const server = app.listen(PORT, function(){
-    console.log('Express started on http://localhost:' + PORT + '; press Ctrl-C to terminate.')
-});
+    server.on('error', function (error) {
+        if (error.code === 'EADDRINUSE') {
+            console.error(`Port ${PORT} is already in use. Stop the existing process or set a different PORT.`);
+            return;
+        }
+        console.error('Server failed to start:', error);
+    });
+}
 
-server.on('error', function (error) {
-    if (error.code === 'EADDRINUSE') {
-        console.error(`Port ${PORT} is already in use. Stop the existing process or set a different PORT.`);
-        return;
-    }
-    console.error('Server failed to start:', error);
-});
+module.exports = app;
